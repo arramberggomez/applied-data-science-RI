@@ -213,7 +213,7 @@ The dataset also contains a substantial amount of missing station-day informatio
 The missing-data treatment must be fitted using training data only where applicable, so that information from the test period does not influence the training process.\\
 
 \noindent
-Overall, these characteristics suggest that a single simple linear relationship may not adequately describe the forecasting problem. It is therefore methodologically appropriate to compare a simple statistical baseline, a regularised linear regression model and non-linear ensemble-based methods.
+Overall, these characteristics suggest that a single simple linear relationship may not adequately describe the forecasting problem. It is therefore methodologically appropriate to compare two simple statistical baselines (persistence and seasonal climatology), a regularised linear regression model and non-linear ensemble-based methods.
 
 \subsection{Baseline Model: Persistence Forecast}
 The natural baseline for this project is the persistence forecast. The assumption is that the next day's O3 AQI will be equal to the current day's O3 AQI:
@@ -228,6 +228,20 @@ The persistence model is particularly useful because it allows the performance o
 
 \noindent
 However, the persistence model has important limitations. It cannot explcitly account for seasonal transitions, geographical differences, interactions between pollutants or nonlinear changes in atmospheric conditions. It also cannot generate a prediction when the required previous-day O3 AQI is unavailable unless an additional missing-data strategy is introduced. For these reasons, the persistence forecast is not intended to be the final predictive model. Its purpose is to establish a minimum performance benchmark that more sophisticated methods should outperform.\\
+
+\subsection{Baseline Model: Seasonal Climatology}
+The exploratory analysis also shows a clear seasonal cycle in O3 AQI, which peaks in summer (June--August) and is lowest in winter (Figure~\ref{fig:seasonality}). Typical ozone levels can also differ between stations, for example between urban and rural sites. A second baseline uses only this information. The climatology forecast predicts that tomorrow will be a typical day for that station at that time of year, namely the average O3 AQI observed at station $s$ during the same calendar month in the training period:
+\begin{equation}
+    \hat{y}(s, t+1)=\frac{1}{|D_{s,m}|}\sum_{d \in D_{s,m}} y(s,d), \qquad m=\text{month}(t+1),
+\end{equation}
+\noindent
+where $D_{s,m}$ is the set of training days in month $m$ with an observed O3 AQI at station $s$. If a station has no training data for that month, the forecast falls back to the average of all stations in that month, and then to the overall training average, so that a prediction is always available. The averages are computed from the training years only, so no information from the validation or test periods is used.\\
+
+\noindent
+The two baselines represent opposite assumptions. Persistence relies only on the most recent observation and ignores the time of year, while climatology relies only on the seasonal pattern of each station and ignores what happened in the last few days. Comparing them shows which source of information is more useful on its own. A learned model that improves on both baselines demonstrates that it combines recent conditions with seasonal and station-specific behaviour, rather than reproducing one of these patterns alone.\\
+
+\noindent
+The climatology baseline has clear limitations. It produces the same forecast for every day of a month at a given station, so it cannot react to pollution episodes, weather changes or long-term trends in emissions. For this reason, it is expected to perform worse than persistence for next-day forecasting, where the previous day's value carries most of the information. Its value lies in quantifying how much of the predictable variation is explained by seasonality alone.\\
 
 \subsection{Regularised linear regression}
 Linear regression is one of the fundamental approaches to supervised regression. It assumes that the expected value of a continuous target variable can be represented as a linear combination of the input features.\\
