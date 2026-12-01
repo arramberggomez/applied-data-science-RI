@@ -44,20 +44,38 @@ def run_train() -> None:
     feats = data.load_parquet(config.FEATURES_FILE)
     train, _valid, _test = models.temporal_split(feats)
     X_train, y_train = features.split_xy(train)
+
+    # XGBoost hyperparameter search first (notebook 6b), then train everything (7).
+    xgb_params = None
+    if config.TUNE_XGB:
+        xgb_params, trials = models.tuned_xgb_params(X_train, y_train)
+        trials.to_csv(config.TABLES_DIR / "xgb_tuning.csv", index=False)
+        log.info("Best XGBoost params: %s", models.best_xgb_params(trials))
+
     with timer("training"):
-        models.train_all(X_train, y_train)
+        models.train_all(X_train, y_train, xgb_params=xgb_params)
 
 
 def run_evaluate(split: str = "valid") -> None:
-    """Evaluate the saved models on ``valid`` (model selection) or ``test`` (final, once)."""
+    """Evaluate the saved models on ``valid`` (model selection) or ``test`` (final, once).
+
+    Saves the per-model summary (metrics_<split>.csv) and the per-station scores
+    (metrics_<split>_stations.csv). Per-station scoring needs the station ids,
+    which split_xy drops, so they are taken from the split DataFrame.
+    """
     feats = data.load_parquet(config.FEATURES_FILE)
     _train, valid, test = models.temporal_split(feats)
-    X, y = features.split_xy(valid if split == "valid" else test)
+    part = valid if split == "valid" else test
+    X, y = features.split_xy(part)
+    stations = part[config.STATION_ID]
     fitted = {name: models.load_model(name) for name in models.get_models()}
 
-    table = evaluation.evaluate_models(fitted, X, y)
-    table.to_csv(config.TABLES_DIR / f"metrics_{split}.csv", index=False)
-    log.info("\n%s", table.to_string(index=False))
+    summary, per_station = evaluation.evaluate_models(fitted, X, y, stations)
+    summary.rename_axis("model").reset_index().to_csv(
+        config.TABLES_DIR / f"metrics_{split}.csv", index=False
+    )
+    per_station.to_csv(config.TABLES_DIR / f"metrics_{split}_stations.csv", index=False)
+    log.info("\n%s", summary.to_string())
 
 
 def run_all(nrows: int | None = None) -> None:

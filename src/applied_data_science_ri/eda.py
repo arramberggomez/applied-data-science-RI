@@ -12,6 +12,80 @@ from .utils import log
 AQI_COLS = [f"{p.lower()}_aqi" for p in config.POLLUTANTS]
 TARGET_AQI = f"{config.TARGET_POLLUTANT.lower()}_aqi"
 
+# ---------------------------------------------------------------------------
+# Raw-data exploration (notebooks/01_data_exploration.ipynb, before cleaning)
+# ---------------------------------------------------------------------------
+# Column names in the raw Kaggle file.
+RAW_STATION_DAY = ["State Code", "County Code", "Site Num", "Date Local"]
+RAW_STATION_KEYS = ["State Code", "County Code", "Site Num"]
+RAW_VALUE_COLS = [
+    c
+    for p in config.POLLUTANTS
+    for c in (f"{p} Mean", f"{p} 1st Max Value", f"{p} 1st Max Hour", f"{p} AQI")
+]
+
+
+def missing_values(df: pd.DataFrame) -> pd.Series:
+    """Percentage missing per column (only columns with any missing), sorted."""
+    missing = df.isna().mean().mul(100).round(1)
+    return missing[missing > 0].sort_values(ascending=False)
+
+
+def rows_per_station_day(
+    df: pd.DataFrame, station_day_cols: list[str] = RAW_STATION_DAY
+) -> pd.Series:
+    """How many rows each station-day appears on (counts -> frequency, as in the raw file)."""
+    counts = df.groupby(station_day_cols).size()
+    return counts.value_counts().sort_index()
+
+
+def differing_columns(df: pd.DataFrame, station_day_cols: list[str] = RAW_STATION_DAY) -> pd.Series:
+    """Fraction of station-days where each column has more than one distinct value."""
+    n_unique = df.groupby(station_day_cols).nunique()
+    return (n_unique > 1).mean().sort_values(ascending=False)
+
+
+def check_units(df: pd.DataFrame) -> dict[str, list]:
+    """Distinct units per pollutant unit column (should be one unit per pollutant)."""
+    return {
+        col: sorted(df[col].dropna().unique().tolist())
+        for col in df.columns
+        if col.endswith("Units")
+    }
+
+
+def negative_values(df: pd.DataFrame, value_cols: list[str] | None = None) -> pd.Series:
+    """Count of negative entries per measurement column (impossible concentrations)."""
+    cols = value_cols or [c for c in df.columns if c.endswith(("Mean", "Max Value", "AQI"))]
+    return (df[cols] < 0).sum()
+
+
+def station_summary(df: pd.DataFrame, station_keys: list[str] = RAW_STATION_KEYS) -> dict:
+    """Number of stations, states, time span, and days-with-data per station."""
+    dates = pd.to_datetime(df["Date Local"])
+    days_per_station = df.groupby(station_keys)["Date Local"].nunique()
+    return {
+        "stations": df.groupby(station_keys).ngroups,
+        "states": df["State"].nunique(),
+        "start": dates.min().date(),
+        "end": dates.max().date(),
+        "days_per_station": days_per_station.describe().to_dict(),
+    }
+
+
+def states(df: pd.DataFrame) -> list[str]:
+    """Sorted list of all distinct 'State' values (check for non-US entries)."""
+    return sorted(df["State"].dropna().unique().tolist())
+
+
+def large_duplicate_groups(
+    df: pd.DataFrame, min_rows: int = 32, station_day_cols: list[str] = RAW_STATION_DAY
+) -> pd.Series:
+    """Stations with very large duplicate groups (>= min_rows rows per station-day)."""
+    counts = df.groupby(station_day_cols).size()
+    big = counts[counts >= min_rows].reset_index(name="rows")
+    return big.groupby([c for c in station_day_cols if c != "Date Local"]).size()
+
 
 def set_style() -> None:
     """Same look for every figure."""
