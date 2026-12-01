@@ -33,7 +33,11 @@ Download the dataset, extract `pollution_us_2000_2016.csv` from the zip and save
 │   ├── pipeline.py           # chains the stages
 │   └── utils.py              # logging, timing, memory helpers
 ├── justfile
-└── pyproject.toml            # environment specification (locked in uv.lock)
+├── pyproject.toml            # environment specification (locked in uv.lock)
+├── Dockerfile                # production container image (Ubuntu 24.04 + uv, Python 3.14)
+├── docker-compose.yml        # `docker compose` service with persistent volumes
+├── .dockerignore
+└── .env.example              # copy to .env for Kaggle credentials (never committed)
 ```
 
 ## Setup
@@ -79,3 +83,41 @@ just all                       # everything above
 | `just report` | Build `report/main.pdf` |
 
 Without `just`, every recipe has a plain equivalent, e.g. `uv run python -m applied_data_science_ri clean`.
+
+## Docker
+
+A self-contained production image is provided. The only requirement on the host
+is Docker — the container is plain **Ubuntu 24.04**, it does not need Omarchy,
+`uv`, `just`, or any system Python. The image installs `uv`, fetches CPython
+3.14, and installs locked dependencies (`uv sync --frozen --no-dev`). Pipeline
+outputs are written to named volumes, not the container layer; runs as a
+non-root user. LaTeX (`just report`) is intentionally not in this image.
+
+```sh
+# Kaggle credentials for the download step (optional otherwise):
+cp .env.example .env          # fill KAGGLE_USERNAME / KAGGLE_KEY, or mount ~/.kaggle
+
+docker compose build                          # build the image
+docker compose run --rm app                   # full pipeline (download -> ... -> evaluate)
+docker compose run --rm app download          # one stage
+docker compose run --rm app train
+docker compose run --rm app evaluate --split test   # final test evaluation (once!)
+docker compose down -v                        # remove containers + named volumes
+```
+
+Without Compose:
+
+```sh
+docker build -t applied-data-science-ri .
+docker run --rm applied-data-science-ri                     # `python -m applied_data_science_ri all`
+docker run --rm applied-data-science-ri train               # one stage
+docker run --rm --env-file .env \
+  -v aq-data:/app/data -v aq-models:/app/models -v aq-report:/app/report \
+  applied-data-science-ri all
+```
+
+Outputs persist in `data/`, `models/`, `report/` (named volumes in Compose;
+`data/` and `models/` are git-ignored and reproducible anyway). The default
+command is `all`; override with any CLI stage (see `just run` above). Run a
+notebook-converted script instead with `--entrypoint python` +
+`scripts/02_modelling.py`.
