@@ -12,6 +12,12 @@ FROM ubuntu:24.04
 # --- uv, copied from its official image (no curl/pip bootstrapping) ----------
 COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
 
+# --- just (Casey.Just), the project's task runner ----------------------------
+# `just` recipes wrap `uv run python -m applied_data_science_ri ...`; `just` itself
+# needs `bash` (present on Ubuntu). NOTE: the image ships a NON-DEV environment
+# (`uv sync --no-dev`); recipes needing dev packages require a sync (see README).
+COPY --from=ghcr.io/casey/just:latest /just /bin/just
+
 # --- environment -------------------------------------------------------------
 ENV DEBIAN_FRONTEND=noninteractive \
     # keep the virtualenv inside the project dir; it is what we run
@@ -23,6 +29,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     UV_LINK_MODE=copy \
     # uv fetches its own CPython 3.14 if the base image lacks it
     UV_PYTHON_DOWNLOADS=automatic \
+    # ship a NON-DEV environment; `uv run` must not silently re-sync dev groups.
+    # dev recipes (`just lint`/`just fmt`/`just setup`) sync explicitly (see README).
+    UV_NO_SYNC=1 \
     # put the project venv first on PATH -> `python` == /app/.venv/bin/python
     PATH=/app/.venv/bin:/usr/local/bin:/usr/bin:/bin \
     PYTHONUNBUFFERED=1 \
