@@ -64,13 +64,17 @@ def run_evaluate(split: str = "valid") -> None:
     which split_xy drops, so they are taken from the split DataFrame.
     """
     feats = data.load_parquet(config.FEATURES_FILE)
-    _train, valid, test = models.temporal_split(feats)
+    train, valid, test = models.temporal_split(feats)
     part = valid if split == "valid" else test
     X, y = features.split_xy(part)
     stations = part[config.STATION_ID]
     fitted = {name: models.load_model(name) for name in models.get_models()}
+    # Seasonal climatology baseline: learned from the training years only.
+    climatology = models.climatology_forecast(train, part)
 
-    summary, per_station = evaluation.evaluate_models(fitted, X, y, stations)
+    summary, per_station = evaluation.evaluate_models(
+        fitted, X, y, stations, extra_preds={"climatology": climatology}
+    )
     summary.rename_axis("model").reset_index().to_csv(
         config.TABLES_DIR / f"metrics_{split}.csv", index=False
     )

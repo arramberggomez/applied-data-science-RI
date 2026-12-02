@@ -1,10 +1,10 @@
 # US Air Quality: Multi-Station Aggregation & Pollution Forecasting
 
-**Task:** supervised regression / spatiotemporal forecasting. We merge and clean daily air-quality measurements (NO₂, O₃, SO₂, CO) from US monitoring stations (2000–2016), engineer temporal (lags, rolling windows, seasonality) and spatial (neighbouring-station) features, and forecast next-day AQI. Advanced models are compared against naive baselines.
+**Task:** supervised regression / spatiotemporal forecasting. We merge and clean daily air-quality measurements (NO₂, O₃, SO₂, CO) from US monitoring stations (2000–2016), engineer temporal (lags, rolling windows, seasonality) and spatial (mean of the other stations in the same state) features, and forecast next-day ozone (O₃) AQI. Advanced models are compared against naive baselines.
 
 **Dataset:** [Kaggle – US Pollution Data](https://www.kaggle.com/datasets/sogun3/uspollution)
 
-Download the dataset, extract `pollution_us_2000_2016.csv` from the zip and save it in `data/raw/`. The data is not committed to the repository. Alternatively, `just download` does it automatically.
+Download the dataset, extract `pollution_us_2000_2016.csv` from the zip and save it in `data/raw/`. The data is not committed to the repository. Alternatively, `just download` does it automatically. This needs Kaggle credentials, either in `~/.kaggle/kaggle.json` or as `KAGGLE_USERNAME` / `KAGGLE_KEY` in a git-ignored `.env` file. If the CSV is already in `data/raw/`, the download is skipped.
 
 ## Repository structure
 
@@ -65,7 +65,7 @@ just run eda                   # report/figures
 just run features              # data/processed
 just run train                 # models/
 just run evaluate              # report/tables (--split test only for the final evaluation)
-just all                       # everything above
+just all                       # everything above except the test evaluation
 ```
 
 | Command | Description |

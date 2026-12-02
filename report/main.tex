@@ -33,8 +33,8 @@ a seasonal average. To train our models, we simplified the dataset to have one e
 per monitoring station per day and extracted 49 features. Models were trained on 2000--2013, 
 validated on 2014, and tested on 2015--2016 using a time-ordered split. We compared 
 linear/Ridge regression, random forest, and XGBoost, finding that XGBoost had the best 
-performance on the validation year, with a mean error of 6.8 AQI points against 8.1 
-for tomorrow = today, a 15\% median improvement that held at all 96 stations.
+performance on the test set, with a mean error of 6.8 AQI points against 7.9
+for tomorrow = today, a 15\% median improvement that held at 88 of the 89 stations.
 \end{abstract}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -405,13 +405,164 @@ Its sequential learning strategy is especially useful when a relatively simple m
 Another advantage is its flexibility with respect to the loss function. Squared-error loss is a natural starting point for continuous AQI prediction because it penalises large deviations more heavily than small ones. However, the right-skewed distribution of O3 AQI suggests that a small number of igh-pollution observations may contribute substantially to the overall squared error.\\
 
 \noindent
-Gradient boosting has several important hyperparameters that control the balance between model complexity and generalisation.
+Gradient boosting has several important hyperparameters that control the balance between model complexity and generalisation. We used the XGBoost implementation, and the settings we tuned were:
+\begin{itemize}
+  \item \textbf{Learning rate} ($\nu$): how much each new tree corrects the previous ones. Smaller values need more trees but usually generalise better.
+  \item \textbf{Maximum depth}: how many splits deep each tree can go, which limits how complex the interactions between features can be.
+  \item \textbf{Minimum child weight}: the minimum amount of data in a leaf. Larger values stop the trees from fitting a few unusual days.
+  \item \textbf{Subsample} and \textbf{column sample}: the share of rows and features that each tree sees. As in random forest, this randomness reduces overfitting.
+  \item \textbf{L2 penalty} ($\lambda$): shrinks the values in the leaves, similar to the penalty in Ridge regression.
+  \item \textbf{Loss function}: squared error or absolute error. Absolute error is less influenced by the few high-pollution days in the right tail.
+\end{itemize}
+The number of trees $M$ is not fixed in advance. Instead we use early stopping: trees are added until the error on a held-out set has not improved for 50 trees. XGBoost also handles missing values natively, by learning at each split which side the missing values should go to, so no imputation is needed.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%% Modeling & Eval %%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Model Implementation \& Performance Evaluation}
 % Baselines vs. advanced models, hyperparameter tuning, validation and test results.
+
+\subsection{Validation strategy and metrics}
+The data is split in time, never shuffled: models are trained on 2000--2013, the 2014
+validation year is used only to compare models and choose the final one, and 2015--2016 is
+kept aside for a single final test. Every tuning step uses data from the training years only.
+
+All models are trained on the same 49 features. The linear models replace missing values
+with the training median and standardise every feature, inside a pipeline so that both are
+learned from the training data only. Random forest and XGBoost receive the missing values
+directly. Persistence falls back to the mean of the last three days, and then to the
+training mean, when today's value is missing.
+
+We score each model separately at each station and then summarise across stations, because
+stations differ a lot in their typical ozone levels. Stations with fewer than 100 days in the
+evaluation period are left out. For each station we compute:
+\begin{itemize}
+  \item \textbf{MAE}, the average size of the error in AQI points. This is our main metric,
+        since it is easy to interpret and not dominated by a few extreme days.
+  \item \textbf{RMSE}, which weights large errors more heavily.
+  \item \textbf{Bias}, the average of prediction minus observed value. A negative bias means
+        the model under-predicts.
+  \item \textbf{Skill}, $1 - \text{MAE}_\text{model}/\text{MAE}_\text{persistence}$, the share
+        of the persistence error that the model removes at that station.
+\end{itemize}
+
+\subsection{Hyperparameter tuning}
+Ridge regression: the penalty $\lambda$ was chosen from $10^{-2}$ to $10^{4}$ using
+time-series cross-validation with 5 folds, where each fold trains on earlier rows and
+validates on the rows right after them. Random forest: we did not tune it, and used 100
+trees, each trained on a random 30\% of the rows, choosing among half of the features at
+each split, with at least 10 days in every leaf.
+
+XGBoost: we ran a random search of 15 combinations of the hyperparameters described in
+Section~4. Each combination was trained on the oldest 90\% of the training data and scored
+on the most recent 10\%, which is also the set used for early stopping. The best combination
+used a maximum depth of 8, a learning rate of 0.03, a minimum child weight of 1, a subsample
+of 0.8, all features per tree, an L2 penalty of 10 and absolute-error loss, and stopped after
+1{,}295 trees. Absolute-error loss gave the best result in all of the top 9 combinations,
+which fits with our choice of MAE as the main metric.
+
+\subsection{Validation results}
+Table~\ref{tab:valid} compares all models on the 2014 validation year.
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Model & Mean MAE & Median bias & Median skill & Beats persistence \\
+    \midrule
+    XGBoost             & \textbf{6.82} & $-1.27$ & \textbf{0.153} & 100\%  \\
+    Random forest       & 6.99 & $-0.23$ & 0.129 & 100\%  \\
+    Linear / Ridge      & 7.14 & $-0.36$ & 0.116 & 94.8\% \\
+    Persistence         & 8.09 & $0.00$  & 0     & ---    \\
+    Climatology         & 9.00 & $-1.75$ & $-0.089$ & 24.0\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{Validation results (2014, 96 stations). MAE is in AQI points.}
+  \label{tab:valid}
+\end{table}
+
+XGBoost had the lowest error and beat tomorrow = today at every station, so we chose it as
+our final model. Ridge regression gave exactly the same results as plain linear regression,
+which means that regularisation did not help here: with over 300{,}000 training rows, the
+coefficients are already stable.
+
+\paragraph{Which features matter?} To see what each group of features adds, we retrained the
+models adding one group at a time (Table~\ref{tab:ablation}).
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Features & Number & XGBoost & Random forest & Linear \\
+    \midrule
+    Own O\textsubscript{3} history & 13 & 7.01 & 7.12 & 7.18 \\
+    + other pollutants             & 43 & 6.92 & 7.04 & 7.14 \\
+    + calendar                     & 48 & 6.85 & 6.98 & 7.14 \\
+    + spatial                      & 49 & 6.82 & 6.98 & 7.14 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Mean MAE on the 2014 validation year when feature groups are added one at a time.}
+  \label{tab:ablation}
+\end{table}
+
+Most of the predictive power comes from the station's own ozone history: with only these 13
+features, XGBoost already improves on persistence by 13\%. Each further group helps XGBoost a
+little, while the linear model stops improving after the other pollutants are added.
+
+\paragraph{Is 2014 a lucky year?} To check that the results do not depend on one particular
+year, we repeated the evaluation for each year from 2010 to 2014, each time training on all
+earlier years. XGBoost's median skill stayed between 15\% and 17\% every year, and it beat
+tomorrow = today at 99--100\% of the stations each time.
+
+\subsection{Test results}
+After choosing XGBoost on the 2014 validation year, we evaluated every model once on the
+test period (January 2015 to May 2016), using the models trained on 2000--2013. All models
+are scored station by station. The skill of a model at a station is $1 - \text{MAE}_\text{model}/\text{MAE}_\text{persistence}$,
+so a skill of 0.15 means the model's error is 15\% lower than tomorrow = today at that station.
+Table~\ref{tab:test} shows the results for the 89 stations with test data.
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Model & Mean MAE & Median bias & Median skill & Beats persistence \\
+    \midrule
+    XGBoost             & \textbf{6.83} & $-1.63$ & \textbf{0.148} & 98.9\% \\
+    Random forest       & 6.95 & $-0.52$ & 0.137 & 98.9\% \\
+    Linear / Ridge      & 7.16 & $-0.44$ & 0.104 & 93.3\% \\
+    Persistence         & 7.94 & $-0.01$ & 0     & ---    \\
+    Climatology         & 9.33 & $-2.78$ & $-0.151$ & 12.4\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{Test results (2015--2016, 89 stations). MAE is in AQI points. Bias is
+  prediction minus observed value, so a negative bias means the model under-predicts.
+  Linear and Ridge regression gave identical results.}
+  \label{tab:test}
+\end{table}
+
+XGBoost had the lowest error, and it beat tomorrow = today at 88 of the 89 stations. Its
+mean error on the test set (6.83) is almost the same as on the validation year (6.82), so
+the model did not overfit to 2014. Random forest came close behind, while linear regression
+improved on persistence at fewer stations. The seasonal average was the worst model: it beat
+tomorrow = today at only 12\% of the stations, which shows that recent days carry more
+information about tomorrow's ozone than the time of year. All the trained models tend to under-predict,
+and XGBoost does so slightly more than on the validation year.
+
+\subsection{Back to our hypotheses}
+\begin{itemize}
+  \item \textbf{H1 (tomorrow = today is a strong baseline): supported.} Persistence was much
+        better than the seasonal average, and our best model removed only about 15\% of its
+        error.
+  \item \textbf{H2 (calendar information helps): partly supported.} Adding the calendar
+        features lowered the error of XGBoost and random forest, but not of linear regression.
+  \item \textbf{H3 (stations in the same state add information): weakly supported.} The
+        spatial feature gave only a small improvement, and only for XGBoost. One reason is
+        that in 2014, 21 of the 41 states had a single station, so the feature was missing
+        for those stations.
+  \item \textbf{H4 (tree-based models beat linear regression): supported.} XGBoost and random
+        forest had lower errors than linear regression on both the validation and the test
+        set, and beat persistence at more stations.
+\end{itemize}
 
 \section{Challenges, Enablers \& Lessons Learned}
 
