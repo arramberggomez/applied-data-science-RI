@@ -70,6 +70,11 @@ def make_target(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def target_dates(df: pd.DataFrame) -> pd.Series:
+    """The date being forecast for each row (row date + HORIZON_DAYS)."""
+    return df[config.DATE_COL] + pd.Timedelta(days=config.HORIZON_DAYS)
+
+
 def build_features(df: pd.DataFrame) -> pd.DataFrame:
     """Run every feature step and keep only the rows that have a target."""
     df = (
@@ -80,6 +85,34 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
         .pipe(make_target)
     )
     return df.dropna(subset=[config.TARGET_COL]).reset_index(drop=True)
+
+
+def load_feature_table(nrows: int | None = None, save: bool = False) -> pd.DataFrame:
+    """Return the model-ready feature table, building it only if needed.
+
+    Order of preference (fastest first):
+      1. data/processed/features.parquet already exists -> just load it.
+      2. pollution_clean.parquet exists -> load it and build the features.
+      3. nothing saved yet -> read the raw CSV, clean it, then build the features.
+
+    ``nrows`` limits the raw CSV read in case 3; ``save`` persists the artefacts.
+    """
+    from . import cleaning, data  # local imports: avoid a circular dependency
+
+    if config.FEATURES_FILE.exists():
+        return data.load_parquet(config.FEATURES_FILE)
+
+    if config.CLEAN_FILE.exists():
+        clean = data.load_parquet(config.CLEAN_FILE)
+    else:
+        clean = cleaning.clean(data.load_raw(nrows=nrows))
+        if save:
+            data.save_parquet(clean, config.CLEAN_FILE)
+
+    feats = build_features(clean)
+    if save:
+        data.save_parquet(feats, config.FEATURES_FILE)
+    return feats
 
 
 def split_xy(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
