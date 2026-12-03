@@ -6,6 +6,7 @@
 #   docker compose run --rm app                       # full pipeline (download -> ... -> evaluate)
 #   docker compose run --rm app download              # one stage
 #   docker compose run --rm app train
+#   docker compose run --rm app train --final         # refit on train + valid
 #   docker compose run --rm app evaluate --split test # final test evaluation (once!)
 #
 # Pipeline outputs land in named volumes (not the container layer), and the raw

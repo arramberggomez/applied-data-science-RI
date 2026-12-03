@@ -7,9 +7,11 @@ stages can be re-run independently (e.g. iterate on models without re-cleaning).
     clean    -> data/processed/pollution_clean.parquet
     features -> data/processed/features.parquet
     eda      -> report/figures/*.png
-    train    -> models/*.joblib
+    train    -> models/*.joblib        (--final: models/final/*.joblib, train + valid)
     evaluate -> report/tables/metrics_<split>.csv
 """
+
+import pandas as pd
 
 from . import cleaning, config, data, eda, evaluation, features, models
 from .utils import log, memory_usage_mb, timer
@@ -40,37 +42,65 @@ def run_features() -> None:
     data.save_parquet(feats, config.FEATURES_FILE)
 
 
-def run_train() -> None:
+XGB_TUNING_FILE = config.TABLES_DIR / "xgb_tuning.csv"
+FINAL = "final/"  # final models (trained on train + valid) live in models/final/
+
+
+def run_train(final: bool = False) -> None:
+    """Tune and fit every model on the training years.
+
+    With ``final=True``, refit on train + validation years (2000-2014) for the test
+    evaluation, reusing the XGBoost settings already chosen (xgb_tuning.csv); the
+    models are saved to models/final/ so the validation models are kept.
+    """
     feats = data.load_parquet(config.FEATURES_FILE)
-    train, _valid, _test = models.temporal_split(feats)
+    train, valid, _test = models.temporal_split(feats)
+    if final:
+        # both parts are sorted by date and valid comes after train, so this stays sorted
+        train = pd.concat([train, valid], ignore_index=True)
     X_train, y_train = features.split_xy(train)
 
     # XGBoost hyperparameter search first (notebook 6b), then train everything (7).
     xgb_params = None
-    if config.TUNE_XGB:
+    if config.TUNE_XGB and final:
+        if not XGB_TUNING_FILE.exists():
+            raise FileNotFoundError(f"{XGB_TUNING_FILE} not found. Run `train` first.")
+        best = models.best_xgb_params(pd.read_csv(XGB_TUNING_FILE))
+        xgb_params = {**config.XGB_PARAMS, **best}
+    elif config.TUNE_XGB:
         xgb_params, trials = models.tuned_xgb_params(X_train, y_train)
-        trials.to_csv(config.TABLES_DIR / "xgb_tuning.csv", index=False)
-        log.info("Best XGBoost params: %s", models.best_xgb_params(trials))
+        trials.to_csv(XGB_TUNING_FILE, index=False)
+    if xgb_params:
+        log.info("XGBoost params: %s", xgb_params)
 
     with timer("training"):
-        models.train_all(X_train, y_train, xgb_params=xgb_params)
+        fitted = models.train_all(X_train, y_train, xgb_params=xgb_params, save=False)
+    for name, model in fitted.items():
+        models.save_model(model, FINAL + name if final else name)
 
 
 def run_evaluate(split: str = "valid") -> None:
     """Evaluate the saved models on ``valid`` (model selection) or ``test`` (final, once).
 
-    Saves the per-model summary (metrics_<split>.csv) and the per-station scores
-    (metrics_<split>_stations.csv). Per-station scoring needs the station ids,
-    which split_xy drops, so they are taken from the split DataFrame.
+    ``valid`` uses the models trained on the training years; ``test`` uses the final
+    models refitted on train + valid (``train --final``). Saves the per-model summary
+    (metrics_<split>.csv) and the per-station scores (metrics_<split>_stations.csv).
+    Per-station scoring needs the station ids, which split_xy drops, so they are
+    taken from the split DataFrame.
     """
     feats = data.load_parquet(config.FEATURES_FILE)
     train, valid, test = models.temporal_split(feats)
-    part = valid if split == "valid" else test
+    if split == "test":
+        part, history, prefix = test, pd.concat([train, valid]), FINAL
+        if not (config.MODELS_DIR / FINAL).exists():
+            raise FileNotFoundError("Final models not found. Run `train --final` first.")
+    else:
+        part, history, prefix = valid, train, ""
     X, y = features.split_xy(part)
     stations = part[config.STATION_ID]
-    fitted = {name: models.load_model(name) for name in models.get_models()}
-    # Seasonal climatology baseline: learned from the training years only.
-    climatology = models.climatology_forecast(train, part)
+    fitted = {name: models.load_model(prefix + name) for name in models.get_models()}
+    # Seasonal climatology baseline: learned from the same years as the models.
+    climatology = models.climatology_forecast(history, part)
 
     summary, per_station = evaluation.evaluate_models(
         fitted, X, y, stations, extra_preds={"climatology": climatology}

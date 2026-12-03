@@ -1,5 +1,5 @@
 % Executive report: Applied Data Science Project with Python (UAB, 2026-2027)
-% Build with `just report` (needs latexmk + a TeX distribution) or upload to Overleaf.
+% Build with `just report` (needs tectonic) or upload to Overleaf.
 \documentclass[11pt,a4paper]{article}
 
 \usepackage[utf8]{inputenc}
@@ -31,10 +31,10 @@ construct multiple forecasting models for next-day ozone (O\textsubscript{3}) AQ
 Our goal was to improve upon two baseline prediction methods: tomorrow = today and 
 a seasonal average. To train our models, we simplified the dataset to have one entry 
 per monitoring station per day and extracted 49 features. Models were trained on 2000--2013, 
-validated on 2014, and tested on 2015--2016 using a time-ordered split. We compared 
+validated on 2014, and tested on 2015--2016 (after refitting on 2000--2014) using a time-ordered split. We compared 
 linear/Ridge regression, random forest, and XGBoost, finding that XGBoost had the best 
 performance on the test set, with a mean error of 6.8 AQI points against 7.9
-for tomorrow = today, a 15\% median improvement that held at 88 of the 89 stations.
+for tomorrow = today, a 15\% median improvement that held at all 89 stations.
 \end{abstract}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -107,7 +107,8 @@ average skips missing values, this gap disappears after deduplication. Each stat
 is then given one row per calendar day between its first and last measurement, so
 that ``$k$ days before'' always means $k$ calendar days. Days on which a station did
 not report (18.4\%) are left as missing rather than filled in, to avoid inventing
-data. How to handle them is left to the modelling stage.
+data. How to handle them is left to the modelling stage: the linear models fill them with
+the training median and the tree models handle them directly (Section~5).
 
 \paragraph{Units and invalid values.} Each pollutant uses a single unit, so no
 conversion is needed. Small negative concentrations (down to $-2$\,ppb; 22{,}690 rows
@@ -115,10 +116,24 @@ for SO\textsubscript{2}) are physically impossible and most likely sensor noise
 around zero, so they are set to 0. Rows from ``Country Of Mexico'' are removed, as
 the study is about the US.
 
+\paragraph{Outliers.} We did not remove high values. O\textsubscript{3} AQI goes above
+100 on about 2\% of the days, with a maximum of 218, but these are real pollution
+episodes, not measurement errors, and they are the days that matter most to forecast.
+The only values we changed are the negative concentrations above.
+
+\paragraph{Encoding and scaling.} State, county and city are not used as model inputs, so
+no categorical encoding is needed. Each station's typical level is already in its own past
+values, and the state enters through the spatial feature below. One-hot encoding the
+stations would also not work for new ones: 9 of the 91 stations in the test period have no
+data in the training years. Scaling is only needed for the linear models, and it is done
+inside their pipeline (Section~5).
+
 \paragraph{Features.} The task is to forecast the O\textsubscript{3} AQI of the next
 day at each station using only information available today
 (\texttt{features.py}). Based on the EDA we build:
 \begin{itemize}
+  \item \textbf{Today's values:} the mean concentration, daily maximum, hour of the
+        maximum and AQI of each pollutant.
   \item \textbf{Past values:} the AQI of each pollutant 1, 2, 3, 7, 14 and 28 days
         before, and the mean O\textsubscript{3} AQI over the last 3, 7 and 30 days.
   \item \textbf{Calendar:} month, day of the week, weekend flag, and the day of the
@@ -229,7 +244,7 @@ as:
 \begin{equation}
     y(s, t+1)=O3AQI(s, t+1)
 \end{equation}
-The input vector contains information available at station $s$ on the day before $t$:
+The input vector contains information available at station $s$ on day $t$:
 \begin{equation}
     X(s,t)=\left[X(s,t)^{\text{temporal }},X(s,t)^{\text{pollutant }}, X(s,t)^{\text{spatial }}\right],
 \end{equation}
@@ -247,7 +262,7 @@ features and the future O3 AQI.
 
 Unlike a conventional regression problem involving independent observations, this 
 dataset has observations that are organised across both time and geographical 
-locations. Measurements collected at the same station on consecutive dats are not 
+locations. Measurements collected at the same station on consecutive days are not 
 necessarily independent, since atmospheric conditions and pollution concentrations 
 tend to evolve continously. Similarly, stations within the same geographical region 
 may experience related environmental conditions.
@@ -294,7 +309,7 @@ average values during the summer months. This is consistent with the role of sun
 in photochemical ozone formation. The relationship between atmospheric pollution and 
 calendar variables is therefore not necessarily linear. The use of sine and cosine 
 transformations for the day of the year helps represent the cyclical nature of 
-seasonal behaviour. Nevertheless, the relationship bewtween these seasonal indicators 
+seasonal behaviour. Nevertheless, the relationship between these seasonal indicators 
 and O3 AQI may involve interactions with historical pollutant concentrations and 
 other temporal variables. This motivates the consideration of nonlinear algorithms 
 capable of identifying complex relationships and interactions without requiring all 
@@ -310,7 +325,7 @@ this feature may help the algorithms identify regional patterns that cannot be
 explained exclusively by individual station histories.
 
 The correlation analysis between pollutants indicates that the predictive contribution 
-of each pollution should not be assumed to be identical. Although O3 formation is 
+of each pollutant should not be assumed to be identical. Although O3 formation is 
 influenced by atmospheric chemistry involving precursor pollutants and environmental 
 conditions, a simple linear association between daily AQI measurements does not 
 necessarily capture these mechanisms. Consequently, models should be capable of 
@@ -357,7 +372,7 @@ low prediction error is not necessarily useful if it cannot improve upon the sim
 assumption that pollution levels remain approximately unchanged from one day to the
 next.
 
-However, the persistence model has important limitations. It cannot explcitly account
+However, the persistence model has important limitations. It cannot explicitly account
 for seasonal transitions, geographical differences, interactions between pollutants
 or nonlinear changes in atmospheric conditions. It also cannot generate a prediction
 when the required previous-day O3 AQI is unavailable unless an additional
@@ -424,10 +439,10 @@ remaining features being held constant. This interpretation describes an associa
 learned by the model, not necessarily a causal relationship.
 
 Although the exploratory analysis suggests nonlinear relationships, linear
-regressions remains an important methodological reference. First, the dataset
+regression remains an important methodological reference. First, the dataset
 contains several features that may exhibit approximately linear predictive
-relationships with the tarder over certain ranges. In particular, historical O3 AQI
-measuremens may provide a strong linear signal because of the observed temporal
+relationships with the target over certain ranges. In particular, historical O3 AQI
+measurements may provide a strong linear signal because of the observed temporal
 autocorrelation. Second, the model provides an interpretable way of examining the
 contribution of temporal, spatial and pollutant-related features. Third, linear
 regression offers a useful comparison against more complex algorithms. If a nonlinear
@@ -437,7 +452,7 @@ cannot adequately represent. If the performance improvement is small, a simpler 
 may be preferable because it is easier to interpret and computationally less
 demanding.
 
-A potential problem with ordinary leat squares regression is multicollinearity, which
+A potential problem with ordinary least squares regression is multicollinearity, which
 occurs when two or more explanatory variables are strongly correlated. In this
 project, several features are likely to contain overlapping information. When
 predictors are highly correlated, ordinary least squares coefficients can become
@@ -455,7 +470,7 @@ forcing some coefficients to become exactly zero. This is particularly appropria
 when multiple features contain overlapping predictive information. For example,
 different historical lags may all contribute to the prediction, even if their
 individual contributions cannot be estimated reliably without regularisation. The
-regularisation parameter should be selected using validation data, preferably though
+regularisation parameter should be selected using validation data, preferably through
 chronological cross-validation. Continuous predictors should also be standardised
 before applying Ridge regression, since the penalty is sensitive to the scale of the
 coefficients. Scaling parameters must be estimated from the training data only.
@@ -466,19 +481,19 @@ value is assumed to be a linear function of the predictors. The second one is
 independence of errors, as residuals are assumed to be independent for conventional
 statistical inference. The residual variance is assumed to remain approximately
 constant across observations, explanatory variables should not be correlated with the
-unexplained error ccomponent for standard coefficient interpretations, and lastly
+unexplained error component for standard coefficient interpretations, and lastly
 predictors should not exhibit problematic levels of linear dependece. In particular,
 temporal dependence may lead to correlated residuals, and the relationships between
 O3 AQI and seasonal variables may be nonlinear.
 
 It is important to note that violations of these assumptions do not automatically
-make linear regression unusuable for prediction. However, they can affect its
+make linear regression unusable for prediction. However, they can affect its
 predictive performance and the validity of conventional statistical inference.
 Therefore, regularised linear regression is primarily included as an interpretable
 benchmark and a way of evaluating whether a relatively simple functional relationship
 can explain a meaningful proportion of the observed variation.
 
-\subsubsection{Random forest regression}
+\subsection{Random forest regression}
 Random forest is an ensemble learning algorithm based on decision trees. An ensemble
 method combines the predictions of multiple individual models to produce a final
 prediction that is generally more robust than relying on a single model. A decision
@@ -495,9 +510,9 @@ data, which can result in high prediction variance. Random forest addresses this
 limitation by constructing a large collection of decision trees and combining their
 predictions.
 
-The algorithm introduces randomness through two main mechanisms. First, eachh tree is
+The algorithm introduces randomness through two main mechanisms. First, each tree is
 trained using a bootstrap sample of the original training observations. This means
-that observations are sampled with replacement, producing different raining subsets
+that observations are sampled with replacement, producing different training subsets
 for different trees. Second, the algorithm considers at each split a randomly
 selected subset of the available features rather than evaluating every feature. These
 mechanisms reduce the correlation between individual trees and help prevent the
@@ -517,10 +532,10 @@ Random forest is methodologically attractive for this project because the
 relationship between O3 AQI and its explanatory variables is unlikely to be entirely 
 linear. The first relevant characteristic is the nonlinear nature of atmospheric 
 pollution dynamics. A decision tree can represent such relationships through 
-treshold-based splits without requiring the modeller to specify a particular 
+threshold-based splits without requiring the modeller to specify a particular 
 mathematical functional form in advance. The second advantage is the ability to 
 capture interactions between features, as random forest can identify these 
-interations through successive splits in the decision trees.
+interactions through successive splits in the decision trees.
 
 Another important advantage is that random forest does not require predictors to be 
 normally distributed or linearly related to the target. This is useful because the 
@@ -528,8 +543,8 @@ exploratory analysis identifies a right-skewed O3 AQI distribution, with most
 observations concentrated around 30-40 and a smaller number of high-pollution days 
 reaching approximately 200.
 
-Furthermore, the method can workd with features measured on different numerical 
-scales wihout requiring standardisation as a mathematical prerequisite. This is 
+Furthermore, the method can work with features measured on different numerical 
+scales without requiring standardisation as a mathematical prerequisite. This is 
 particularly useful when combining AQI measurements, calendar variables and spatial 
 averages. Random forest can also provide feature-importance estimates, allowing an 
 initial examination of which predictors contribute most to the model's predictive 
@@ -537,7 +552,7 @@ performance. However, feature importance should be interpreted carefully. Correl
 predictors can distribute or distort importance scores, and a high importance score 
 does not imply a causal relationship.
 
-Unlike a linear regression, random forest does not assue a globally linear 
+Unlike a linear regression, random forest does not assume a globally linear 
 relationship between the predictors and the target.  Nevertheless, it has its own 
 limitations.
 
@@ -545,13 +560,13 @@ First, decision trees divide the feature space into regions and produce
 piecewise-constant predictions. Consequently, they may not represent smooth changes 
 in atmospheric conditions as naturally as some other regression methods. Second, 
 random forest does not explicitly model temporal order or spatial dependence. The 
-algorithm only recognises theses relationships through the engineered features 
+algorithm only recognises these relationships through the engineered features 
 supplied to it. This means that the quality of the temporal lags, rolling averages 
 and spatial aggregation features remains essential. Third, predictions outside the 
-range target calues observed during training are generally difficult for standard 
+range of target values observed during training are generally difficult for standard 
 regression forests to produce. This may be relevant when forecasting unusually high 
 pollution episodes that are poorly represented in the training data. Finally, random 
-forest ccan require considerable computational resources when trained using many 
+forest can require considerable computational resources when trained using many 
 trees and a large dataset. Despite these limitations, it provides a useful compromise 
 between predictive flexibility, robustness and the ability to model complex 
 interactions.
@@ -559,7 +574,7 @@ interactions.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%% Gradient Boosting %%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\subsubsection{Gradient boosting regression}
+\subsection{Gradient boosting regression}
 Gradient boosting is another ensemble learning method based on decision trees. Unlike
 random forest, which builds multiple trees independently and averages their
 predictions, gradient boosting constructs trees sequentially. Each new tree is
@@ -584,7 +599,7 @@ observed values and the current predictions
 The next tree is trained to approximate these residuals, allowing the ensemble to
 improve its predictions. More generally, gradient boosting can be understood as a
 numerical optimization procedure in function space. Instead of directly optimizing as
-a fixed set of regression coefficients, it progressively constructs a funcion that
+a fixed set of regression coefficients, it progressively constructs a function that
 minimises a chosen loss function.
 
 For squared-error regression, the objective is:
@@ -594,12 +609,12 @@ For squared-error regression, the objective is:
 
 The negative gradient of this loss with respect to the current prediction is 
 proportional to the residual. Therefore, fitting a new tree to the residuals 
-corresponds to taking a step towrds reducing the prediction error. The learning 
+corresponds to taking a step towards reducing the prediction error. The learning 
 rate controls the size of these steps. A smaller learning rate generally requires 
 more boosting iterations but can produce a more gradual optimization process.
 
 Gradient boosting is particularly relevant because the dataset contains multiple 
-sources of potentially nonlinear predictive information. The relationship betweem 
+sources of potentially nonlinear predictive information. The relationship between 
 recent O3 AQI measurements and the next day's target may vary depending on seasonal 
 conditions, geographical location and other pollutant measurements. Gradient boosting 
 can approximate these complex relationships by combining successive decision trees.
@@ -614,7 +629,7 @@ adequately represent.
 Another advantage is its flexibility with respect to the loss function. Squared-error 
 loss is a natural starting point for continuous AQI prediction because it penalises 
 large deviations more heavily than small ones. However, the right-skewed distribution 
-of O3 AQI suggests that a small number of igh-pollution observations may contribute 
+of O3 AQI suggests that a small number of high-pollution observations may contribute 
 substantially to the overall squared error.
 
 Gradient boosting has several important hyperparameters that control the balance 
@@ -643,6 +658,9 @@ missing values should go to, so no imputation is needed.
 The data is split in time, never shuffled: models are trained on 2000--2013, the 2014
 validation year is used only to compare models and choose the final one, and 2015--2016 is
 kept aside for a single final test. Every tuning step uses data from the training years only.
+Once the model and its settings were fixed, every model was refitted on 2000--2014 before the
+test, so that it also learns from the year closest to the test period. For real use, the last
+step would be to refit once more on all the data, test period included.
 
 All models are trained on the same 49 features. The linear models replace missing values
 with the training median and standardise every feature, inside a pipeline so that both are
@@ -678,6 +696,11 @@ of 0.8, all features per tree, an L2 penalty of 10 and absolute-error loss, and 
 1{,}295 trees. Absolute-error loss gave the best result in all of the top 9 combinations,
 which fits with our choice of MAE as the main metric.
 
+One limitation: the same last 10\% of the training data is used both to decide when to stop
+adding trees and to score each combination, so the search scores are slightly optimistic.
+We only use them to rank the combinations, and the models are compared on 2014, so this does
+not change Table~\ref{tab:valid}.
+
 \subsection{Validation results}
 Table~\ref{tab:valid} compares all models on the 2014 validation year.
 
@@ -701,7 +724,16 @@ Table~\ref{tab:valid} compares all models on the 2014 validation year.
 XGBoost had the lowest error and beat tomorrow = today at every station, so we chose it as
 our final model. Ridge regression gave exactly the same results as plain linear regression,
 which means that regularisation did not help here: with over 300{,}000 training rows, the
-coefficients are already stable.
+coefficients are already stable. The cross-validation shows the same thing: the error was
+identical for every penalty from $10^{-2}$ to $10^{2}$ and only got worse for larger values,
+so the search chose the smallest penalty, which is practically plain linear regression.
+
+To check that these differences are not due to chance, we compared the models station by
+station with a Wilcoxon signed-rank test on the per-station MAE. We use stations and not days
+as the unit, because errors on consecutive days at the same station are not independent.
+Every trained model beats persistence ($p < 0.001$), and XGBoost beats random forest at 92\%
+of the stations (median difference 0.16 AQI points, $p < 0.001$). Linear and Ridge regression
+are not different ($p = 0.93$).
 
 \paragraph{Which features matter?} To see what each group of features adds, we retrained the
 models adding one group at a time (Table~\ref{tab:ablation}).
@@ -726,6 +758,21 @@ Most of the predictive power comes from the station's own ozone history: with on
 features, XGBoost already improves on persistence by 13\%. Each further group helps XGBoost a
 little, while the linear model stops improving after the other pollutants are added.
 
+Figure~\ref{fig:importance} shows what the models rely on. For both Ridge and XGBoost, today's
+O\textsubscript{3} AQI is by far the most important input, followed by the recent averages and
+today's O\textsubscript{3} maximum. The other pollutants, the calendar and the spatial feature
+have much smaller weights, which matches the ablation. In Ridge the 3-day mean gets a negative
+coefficient: it overlaps with today's value and the 7-day mean, so the coefficients of these
+correlated features partly cancel out and should not be read one by one.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/feature_importance.png}
+  \caption{The 15 most important features. Left: standardised Ridge coefficients. Right:
+  XGBoost importance (average loss reduction of the splits on each feature).}
+  \label{fig:importance}
+\end{figure}
+
 \paragraph{Is 2014 a lucky year?} To check that the results do not depend on one particular
 year, we repeated the evaluation for each year from 2010 to 2014, each time training on all
 earlier years. XGBoost's median skill stayed between 15\% and 17\% every year, and it beat
@@ -733,7 +780,7 @@ tomorrow = today at 99--100\% of the stations each time.
 
 \subsection{Test results}
 After choosing XGBoost on the 2014 validation year, we evaluated every model once on the
-test period (January 2015 to May 2016), using the models trained on 2000--2013. All models
+test period (January 2015 to May 2016), using the models refitted on 2000--2014. All models
 are scored station by station. The skill of a model at a station is $1 - \text{MAE}_\text{model}/\text{MAE}_\text{persistence}$,
 so a skill of 0.15 means the model's error is 15\% lower than tomorrow = today at that station.
 Table~\ref{tab:test} shows the results for the 89 stations with test data.
@@ -744,11 +791,11 @@ Table~\ref{tab:test} shows the results for the 89 stations with test data.
     \toprule
     Model & Mean MAE & Median bias & Median skill & Beats persistence \\
     \midrule
-    XGBoost             & \textbf{6.83} & $-1.63$ & \textbf{0.148} & 98.9\% \\
-    Random forest       & 6.95 & $-0.52$ & 0.137 & 98.9\% \\
-    Linear / Ridge      & 7.16 & $-0.44$ & 0.104 & 93.3\% \\
+    XGBoost             & \textbf{6.78} & $-1.12$ & \textbf{0.153} & 100\%  \\
+    Random forest       & 6.95 & $-0.38$ & 0.136 & 100\%  \\
+    Linear / Ridge      & 7.16 & $-0.36$ & 0.105 & 93.3\% \\
     Persistence         & 7.94 & $-0.01$ & 0     & ---    \\
-    Climatology         & 9.33 & $-2.78$ & $-0.151$ & 12.4\% \\
+    Climatology         & 9.01 & $-2.29$ & $-0.118$ & 21.3\% \\
     \bottomrule
   \end{tabular}
   \caption{Test results (2015--2016, 89 stations). MAE is in AQI points. Bias is
@@ -757,13 +804,13 @@ Table~\ref{tab:test} shows the results for the 89 stations with test data.
   \label{tab:test}
 \end{table}
 
-XGBoost had the lowest error, and it beat tomorrow = today at 88 of the 89 stations. Its
-mean error on the test set (6.83) is almost the same as on the validation year (6.82), so
+XGBoost had the lowest error, and it beat tomorrow = today at all 89 stations. Its
+mean error on the test set (6.78) is almost the same as on the validation year (6.82), so
 the model did not overfit to 2014. Random forest came close behind, while linear regression
 improved on persistence at fewer stations. The seasonal average was the worst model: it beat
-tomorrow = today at only 12\% of the stations, which shows that recent days carry more
+tomorrow = today at only 21\% of the stations, which shows that recent days carry more
 information about tomorrow's ozone than the time of year. All the trained models tend to under-predict,
-and XGBoost does so slightly more than on the validation year.
+and XGBoost does so the most.
 
 \subsection{Back to our hypotheses}
 \begin{itemize}
@@ -788,6 +835,7 @@ and XGBoost does so slightly more than on the validation year.
 \toprule
 Member & Role, responsibilities and tasks \\
 \midrule
+TODO & TODO \\
 TODO & TODO \\
 TODO & TODO \\
 TODO & TODO \\

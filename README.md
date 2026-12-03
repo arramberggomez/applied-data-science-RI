@@ -68,8 +68,11 @@ just run clean                 # data/processed (add --nrows 100000 for a quick 
 just run eda                   # report/figures
 just run features              # data/processed
 just run train                 # models/
-just run evaluate              # report/tables (--split test only for the final evaluation)
-just all                       # everything above except the test evaluation
+just run evaluate              # report/tables (validation year)
+just run train --final         # models/final/: refit on train + valid for the test
+just run evaluate --split test # final test evaluation, once, with models/final/
+just all                       # everything above except the last two (final refit + test)
+just experiments               # ablation, backtest and model figures (slow, ~10 min)
 ```
 
 | Command | Description |
@@ -77,6 +80,7 @@ just all                       # everything above except the test evaluation
 | `just` | List all available commands |
 | `just setup` | Install/update dependencies |
 | `just run <step>` | Run one pipeline step |
+| `just experiments` | Run `scripts/02_modelling.py`: ablation, backtest, significance tests and model figures |
 | `just lint` / `just fmt` | Check / auto-format the code with ruff |
 | `just add <library>` | Add a library to the environment |
 | `just requirements` | Export `requirements.txt` from the lockfile |
@@ -104,6 +108,7 @@ docker compose build                          # build the image
 docker compose run --rm app                   # full pipeline (download -> ... -> evaluate)
 docker compose run --rm app download          # one stage
 docker compose run --rm app train
+docker compose run --rm app train --final          # refit on train + valid
 docker compose run --rm app evaluate --split test   # final test evaluation (once!)
 docker compose down -v                        # remove containers + named volumes
 ```

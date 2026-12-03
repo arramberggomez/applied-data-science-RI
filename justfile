@@ -7,14 +7,6 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 # Load variables from a .env file if present
 set dotenv-load := true
 
-# No need for this because uv is great!
-# # Variables (OS-dependent)
-# system_python := if os() == "windows" {"python"} else {"python3"}
-#
-# venv := ".venv"
-# venv_bin := if os() == "windows" {venv + "/Scripts"} else {venv + "bin/"}
-# python := venb_bin + "/python"
-#
 src_dir := "src"
 
 # -----------------------------------------------------------------
@@ -50,6 +42,10 @@ download:
 all *ARGS:
   uv run python -m applied_data_science_ri all {{ARGS}}
 
+# Extra experiments for the report: ablation, backtest, significance tests, model figures
+experiments *ARGS:
+  uv run python scripts/02_modelling.py --save-artifacts {{ARGS}}
+
 # Lint and check formatting
 lint:
   uv run ruff check {{src_dir}}
@@ -64,7 +60,6 @@ fmt:
 requirements:
   uv export --no-hashes --no-dev --format requirements-txt -o requirements.txt
 
-# Build the report PDF (needs latexmk and a TeX distribution)
+# Build the report PDF (needs tectonic)
 report:
   cd report && tectonic main.tex
-  # cd report && latexmk -pdf -interaction=nonstopmode main.tex

@@ -113,7 +113,6 @@ def main(
     # make_linear: SimpleImputer(median) -> StandardScaler -> reg, fitted together.
     # Ridge `alpha` tuned by GridSearchCV + TimeSeriesSplit; `ridge` model from
     # models.get_models uses models.make_ridge_search().
-    # TODO: try SimpleImputer(add_indicator=True) so the model knows what was missing.
 
     # 5b. random forest (no imputation/scaling; NaNs handled natively)
     # models.make_rf() -> RandomForestRegressor(**config.RF_PARAMS)
@@ -157,7 +156,7 @@ def main(
     )
     if save_artifacts:
         summary.rename_axis("model").reset_index().to_csv(
-            config.TABLES_DIR / "metrics_valid_summary.csv", index=False
+            config.TABLES_DIR / "metrics_valid.csv", index=False
         )
         per_station.to_csv(config.TABLES_DIR / "metrics_valid_stations.csv", index=False)
 
@@ -240,6 +239,7 @@ def main(
         valid[config.STATION_ID],
         feature_groups=feature_groups,
         min_days=min_days,
+        xgb_params=xgb_params,  # same (tuned) settings as the main XGBoost
     )
     if save_artifacts:
         ablation.to_csv(config.TABLES_DIR / "ablation_valid.csv", index=False)
@@ -253,7 +253,7 @@ def main(
 
     # ------------------------------ 8c. does the ranking hold every year? (backtest)
     # Expanding window: train up to 31 Dec of Y-1, score year Y, per station.
-    bt = evaluation.backtest(feats, backtest_years, min_days=min_days)
+    bt = evaluation.backtest(feats, backtest_years, min_days=min_days, xgb_params=xgb_params)
     if save_artifacts:
         bt.to_csv(config.TABLES_DIR / "backtest.csv", index=False)
 
@@ -309,18 +309,8 @@ def main(
 
     # ------------------- 10. final test evaluation (run once, at the very end)
     # Only after model choices and hyperparameters are frozen on the validation
-    # year. Ideally refit on train + valid before scoring the test set.
-    # Serious-project equivalent: `just run evaluate --split test`.
-    # X_test, y_test = features.split_xy(test)
-    # test_summary, test_per_station = evaluation.evaluate_models(
-    #     fitted, X_test, y_test, test[config.STATION_ID]
-    # )
-    # if save_artifacts:
-    #     test_summary.rename_axis("model").reset_index().to_csv(
-    #         config.TABLES_DIR / "metrics_test_summary.csv", index=False
-    #     )
-    #     test_per_station.to_csv(config.TABLES_DIR / "metrics_test_stations.csv", index=False)
-    # print(test_summary.round(3).to_string())
+    # year. Done with the CLI, which refits on train + valid first:
+    # `just run train --final` and then `just run evaluate --split test`.
 
     log.info("Done.")
 

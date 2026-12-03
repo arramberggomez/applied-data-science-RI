@@ -26,7 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("eda", help="generate exploratory figures")
     sub.add_parser("features", help="build the model-ready feature matrix")
-    sub.add_parser("train", help="tune and fit all models")
+    p = sub.add_parser("train", help="tune and fit all models")
+    p.add_argument(
+        "--final",
+        action="store_true",
+        help="refit on train + valid with the chosen settings (for the test evaluation)",
+    )
 
     p = sub.add_parser("evaluate", help="evaluate fitted models")
     p.add_argument("--split", choices=["valid", "test"], default="valid")
@@ -49,7 +54,7 @@ def main(argv: list[str] | None = None) -> None:
         case "features":
             pipeline.run_features()
         case "train":
-            pipeline.run_train()
+            pipeline.run_train(final=args.final)
         case "evaluate":
             pipeline.run_evaluate(split=args.split)
         case "all":

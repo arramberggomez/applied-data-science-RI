@@ -148,12 +148,14 @@ def run_ablation(
     stations_valid: pd.Series,
     feature_groups: dict[str, list[str]] | None = None,
     min_days: int | None = None,
+    xgb_params: dict | None = None,
 ) -> pd.DataFrame:
     """Add feature groups one at a time, re-fitting each model (notebook 8b).
 
     Each step tests one modelling assumption; groups are added cumulatively in
     order. Models re-fitted per step: linear, random forest, XGBoost, scored
     per station on the validation set against a persistence baseline.
+    ``xgb_params`` (e.g. the tuned settings) override config.XGB_PARAMS.
     Returns a long table: one row per (step, model).
     """
     groups = config.feature_groups(X_train.columns) if feature_groups is None else feature_groups
@@ -175,7 +177,9 @@ def run_ablation(
                     .predict(X_valid[cols]),
                 }
             )
-            preds["xgboost"] = models.fit_xgb(X_train[cols], y_train).predict(X_valid[cols])
+            preds["xgboost"] = models.fit_xgb(X_train[cols], y_train, xgb_params).predict(
+                X_valid[cols]
+            )
         # Score per station, as in evaluate_models, and keep the headline columns.
         scores = station_metrics(y_valid, preds, stations_valid, min_days=min_days)
         summary = summarise_stations(scores).drop(index="persistence")
@@ -191,6 +195,7 @@ def backtest(
     df: pd.DataFrame,
     years: list[int] | tuple[int, ...] = config.BACKTEST_YEARS,
     min_days: int | None = None,
+    xgb_params: dict | None = None,
 ) -> pd.DataFrame:
     """Rolling backtest: does the ranking hold every year? (notebook 8c)
 
@@ -198,6 +203,7 @@ def backtest(
     Y, station by station (expanding window). Only years up to the validation year
     are used by default; the test period stays untouched. Ridge is left out (it
     matched plain linear regression exactly); adds a climatology reference.
+    ``xgb_params`` (e.g. the tuned settings) override config.XGB_PARAMS.
     Returns one row per (year, model).
     """
     tdate = features.target_dates(df)
@@ -216,7 +222,7 @@ def backtest(
                     "climatology": models.climatology_forecast(tr, te),
                     "linear": models.make_linear(LinearRegression()).fit(X_tr, y_tr).predict(X_te),
                     "random_forest": models.make_rf().fit(X_tr, y_tr).predict(X_te),
-                    "xgboost": models.fit_xgb(X_tr, y_tr).predict(X_te),
+                    "xgboost": models.fit_xgb(X_tr, y_tr, xgb_params).predict(X_te),
                 }
             )
         scores = station_metrics(y_te, preds, te[config.STATION_ID], min_days=min_days)

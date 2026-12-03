@@ -14,6 +14,6 @@ At least one is required.
 
 The AI wrote the function `reindex_daily` in `cleaning.py`, which gives every station one row per calendar day by reindexing its data on a full date range and then filling the station columns (`state_code`, `county_code`, `site_num`, `state`, ...) forward into the new empty days. The code ran without errors, but when we inspected the output parquet we saw that `state_code`, `county_code` and `site_num` were stored as `1.0`, `73.0`, `23.0` instead of integers. We fixed it by casting the three code columns back to `int` at the end of `reindex_daily`.
 
-### 1. Over-complicated project skeleton
+### 2. Over-complicated project skeleton
 
 When asked for the project skeleton, the AI created more structure than the assignment needed: both a `report/` and a `reports/` folder, an extra `data/interim/` stage, and a `tests/` folder with a test suite. We simplified the structure.

@@ -27,7 +27,6 @@ FEATURES_FILE = PROCESSED_DIR / "features.parquet"
 # ---------------------------------------------------------------------------
 # Dataset
 # ---------------------------------------------------------------------------
-# TODO: confirm the slug matches the link in Project_Description.pdf
 KAGGLE_DATASET = "sogun3/uspollution"
 RAW_FILENAME = "pollution_us_2000_2016.csv"
 
