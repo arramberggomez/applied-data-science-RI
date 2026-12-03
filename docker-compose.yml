@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------------
+# US Air Quality — Docker Compose
+#
+#   cp .env.example .env          # add Kaggle credentials (only needed for `download`/`all`)
+#   docker compose build
+#   docker compose run --rm app                       # full pipeline (download -> ... -> evaluate)
+#   docker compose run --rm app download              # one stage
+#   docker compose run --rm app train
+#   docker compose run --rm app evaluate --split test # final test evaluation (once!)
+#
+# Pipeline outputs land in named volumes (not the container layer), and the raw
+# dataset can be shared with the host. Reset everything with `docker compose down -v`.
+# ---------------------------------------------------------------------------
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: applied-data-science-ri:latest
+    # override the default `all` stage from the CLI args after the service name
+    # (Kaggle credentials come from `.env`, read by Compose; see .env.example)
+    environment:
+      # Kaggle credentials for `download` / `all` (see .env.example); optional otherwise.
+      KAGGLE_USERNAME: ${KAGGLE_USERNAME:-}
+      KAGGLE_KEY: ${KAGGLE_KEY:-}
+      # pipeline outputs are written to the mounted volumes below
+      MPLBACKEND: Agg
+    volumes:
+      - aq-data:/app/data          # raw + processed
+      - aq-models:/app/models      # fitted estimators (.joblib)
+      - aq-report:/app/report      # generated figures + tables (+ tracked report source)
+    # CPU-only scientific stack; no GPU needed.
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 8G
+
+volumes:
+  aq-data:
+  aq-models:
+  aq-report:

@@ -33,7 +33,11 @@ Download the dataset, extract `pollution_us_2000_2016.csv` from the zip and save
 │   ├── pipeline.py           # chains the stages
 │   └── utils.py              # logging, timing, memory helpers
 ├── justfile
-└── pyproject.toml            # environment specification (locked in uv.lock)
+├── pyproject.toml            # environment specification (locked in uv.lock)
+├── Dockerfile                # production container image (Ubuntu 24.04 + uv, Python 3.14)
+├── docker-compose.yml        # `docker compose` service with persistent volumes
+├── .dockerignore
+└── .env.example              # copy to .env for Kaggle credentials (never committed)
 ```
 
 ## Setup
@@ -79,3 +83,111 @@ just all                       # everything above except the test evaluation
 | `just report` | Build `report/main.pdf` |
 
 Without `just`, every recipe has a plain equivalent, e.g. `uv run python -m applied_data_science_ri clean`.
+
+## Docker
+
+A self-contained production image is provided. The only requirement on the host
+is Docker — the container is plain **Ubuntu 24.04**, it does not need Omarchy,
+Arch/Alpine, `uv`, `just`, or any system Python. The image installs **`uv`** and
+**`just` (Casey.Just)**, fetches CPython 3.14, and installs locked dependencies
+(`uv sync --frozen --no-dev`). Pipeline outputs are written to named volumes,
+not the container layer; runs as a non-root user. **`just` is in the image** but
+not the container's default `ENTRYPOINT`; invoke it with `--entrypoint just`
+(see below). **`tectonic` (LaTeX) is intentionally not in this image** — see
+"Non-dev packages" below.
+
+```sh
+# Kaggle credentials for the download step (optional otherwise):
+cp .env.example .env          # fill KAGGLE_USERNAME / KAGGLE_KEY, or mount ~/.kaggle
+
+docker compose build                          # build the image
+docker compose run --rm app                   # full pipeline (download -> ... -> evaluate)
+docker compose run --rm app download          # one stage
+docker compose run --rm app train
+docker compose run --rm app evaluate --split test   # final test evaluation (once!)
+docker compose down -v                        # remove containers + named volumes
+```
+
+Without Compose:
+
+```sh
+docker build -t applied-data-science-ri .
+docker run --rm applied-data-science-ri                     # `python -m applied_data_science_ri all`
+docker run --rm applied-data-science-ri train               # one stage
+docker run --rm --env-file .env \
+  -v aq-data:/app/data -v aq-models:/app/models -v aq-report:/app/report \
+  applied-data-science-ri all
+```
+
+Outputs persist in `data/`, `models/`, `report/` (named volumes in Compose;
+`data/` and `models/` are git-ignored and reproducible anyway). The default
+command is `all`; override with any CLI stage (see `just run` above). Run a
+notebook-converted script instead with `--entrypoint python` +
+`scripts/02_modelling.py`.
+
+### `just` inside the container
+
+`just` (Casey.Just) is installed. The container's `ENTRYPOINT` is
+`python -m applied_data_science_ri`, so call `just` by overriding the entrypoint:
+
+```sh
+docker run --rm --entrypoint just applied-data-science-ri all    # `just all`
+docker run --rm --entrypoint just applied-data-science-ri run train   # `just run train`
+docker compose run --rm --entrypoint just app lint                # `just lint`
+```
+
+### Non-dev packages only — which recipes need dev packages, and how to sync
+
+The image ships a **production (non-dev) environment**: it is built with
+`uv sync --frozen --no-dev`, i.e. only the project's `[project].dependencies`
+are installed. The project's **dev dependency group** (`[dependency-groups].dev`
+in `pyproject.toml`) is **not** in the image:
+
+- **`ruff`** (linter/formatter)
+- **`ipykernel`** (Jupyter kernel for notebooks)
+
+`UV_NO_SYNC=1` is set in the image, so `uv run` will **not** silently re-sync or
+install dev packages. Consequences:
+
+| Recipe | Needs dev packages? | Works in a fresh container? |
+|--------|--------------------|-----------------------------|
+| `just run <step>`, `just download`, `just all` | no (runtime only) | **yes** (non-dev venv) |
+| `just setup`, `just upgrade`, `just add`, `just requirements` | no | **yes** (`uv sync`/`uv lock`/`uv export` explicitly) |
+| **`just lint`, `just fmt`** | **yes — `ruff`** | **no, until you sync dev** |
+| (notebooks need `ipykernel`) | **yes** | sync dev |
+| `just report` | external **`tectonic`**, not a Python package | **no** in image (not shipped) |
+
+**How to sync the dev packages** inside the container. The venv at `/app/.venv`
+is writable by the non-root user, but `docker run --rm` discards changes, so
+either sync + run in **one** invocation, or persist `/app/.venv` in a named
+volume:
+
+```sh
+# sync dev, then run a dev recipe — in ONE container:
+docker run --rm --entrypoint /bin/sh applied-data-science-ri -c 'just setup && just lint'
+docker compose run --rm --entrypoint /bin/sh app -c 'just setup && just fmt'
+
+# or `just setup` / `uv sync` explicitly (`just setup` = `uv sync`, includes dev):
+docker run --rm --entrypoint just applied-data-science-ri setup
+docker run --rm --entrypoint uv applied-data-science-ri sync             # all groups
+docker run --rm --entrypoint uv applied-data-science-ri sync --group dev # dev group only
+docker run --rm --entrypoint uv applied-data-science-ri sync --all-groups
+
+# or persist the venv in a named volume across separate runs:
+docker run --rm -v app-venv:/app/.venv --entrypoint just applied-data-science-ri setup
+docker run --rm -v app-venv:/app/.venv --entrypoint just applied-data-science-ri lint
+```
+
+- `just setup` runs `uv sync` **without** `--no-dev`, installing dev too.
+- `just upgrade` re-resolves the lockfile (`uv lock --upgrade`) then `uv sync`.
+- `just add <lib>` / `just add --dev <lib>` edits `pyproject.toml` + lock + syncs.
+- `uv run --no-sync …` is implied by `UV_NO_SYNC=1`; `UV_FROZEN=1` keeps
+  `uv.lock` unchanged. Override per call with `uv run --sync …` if needed.
+- The image itself is rebuilt **non-dev**; dev syncing happens at runtime in
+  the container's `/app/.venv`, it does not change the shipped image.
+
+**`just report`** uses `cd report && tectonic main.tex` (this branch); the image
+does **not** ship `tectonic`. Run `just report` on the host, or add `tectonic`
+to the image (it is not in Ubuntu's `apt` repos — install the standalone binary
+from <https://github.com/tectonic-typesetting/tectonic/releases>, e.g. Tectonic's
+official installer `curl --proto '=https' --tlsv1.2 -fsSL https://drop-sh.fullyjustified.net | sh`).

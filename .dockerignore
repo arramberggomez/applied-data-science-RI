@@ -1,0 +1,58 @@
+# Version control
+.git
+.gitignore
+.github
+
+# Virtual environments / caches
+.venv
+**/__pycache__/
+**/*.py[codz]
+**/.pytest_cache/
+**/.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Editor / OS
+.idea/
+.vscode/
+.claude/
+.DS_Store
+
+# Tooling state (not needed in the image)
+.mise/
+mise.toml
+.mise.toml
+
+# Secrets — never bake credentials into the image
+.env
+.env.*
+!.env.example
+.kaggle/
+kaggle.json
+
+# Pipeline outputs (recreated by the pipeline; mounted as volumes at runtime)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+models/*
+!models/.gitkeep
+report/figures/*
+!report/figures/.gitkeep
+report/tables/*
+!report/tables/.gitkeep
+
+# LaTeX build artefacts
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/*.bbl
+report/*.blg
+report/main.pdf
+
+# Scratch notebooks are not needed at runtime
+notebooks/
