@@ -87,8 +87,8 @@ Without `just`, every recipe has a plain equivalent, e.g. `uv run python -m appl
 ## Docker
 
 A self-contained production image is provided. The only requirement on the host
-is Docker — the container is plain **Ubuntu 24.04**, it does not need Omarchy,
-Arch/Alpine, `uv`, `just`, or any system Python. The image installs **`uv`** and
+is Docker — the container is plain **Ubuntu 24.04**, it does not need
+`uv`, `just`, or any system Python. The image installs **`uv`** and
 **`just` (Casey.Just)**, fetches CPython 3.14, and installs locked dependencies
 (`uv sync --frozen --no-dev`). Pipeline outputs are written to named volumes,
 not the container layer; runs as a non-root user. **`just` is in the image** but
@@ -115,7 +115,7 @@ docker build -t applied-data-science-ri .
 docker run --rm applied-data-science-ri                     # `python -m applied_data_science_ri all`
 docker run --rm applied-data-science-ri train               # one stage
 docker run --rm --env-file .env \
-  -v aq-data:/app/data -v aq-models:/app/models -v aq-report:/app/report \
+  -v aq-data:/app/data -v aq-models:/app/models -v aq-figures:/app/report/figures -v aq-tables:/app/report/tables \
   applied-data-science-ri all
 ```
 

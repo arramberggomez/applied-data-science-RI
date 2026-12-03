@@ -2,8 +2,7 @@
 # ---------------------------------------------------------------------------
 # US Air Quality (applied-data-science-ri) — production image
 #
-# Base: plain Ubuntu 24.04 LTS. Nothing Omarchy/Arch-specific; the image is
-# self-contained and runs anywhere Docker runs. Python 3.14 itself is provided
+# Base: plain Ubuntu 24.04 LTS. The image is self-contained and runs anywhere Docker runs. Python 3.14 itself is provided
 # by uv (pinned in .python-version), matching `requires-python = ">=3.14"`.
 # ---------------------------------------------------------------------------
 
@@ -16,7 +15,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
 # `just` recipes wrap `uv run python -m applied_data_science_ri ...`; `just` itself
 # needs `bash` (present on Ubuntu). NOTE: the image ships a NON-DEV environment
 # (`uv sync --no-dev`); recipes needing dev packages require a sync (see README).
-COPY --from=ghcr.io/casey/just:latest /just /bin/just
+COPY --from=ghcr.io/casey/just:1.58.0 /just /bin/just
 
 # --- environment -------------------------------------------------------------
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -49,29 +48,33 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# --- non-root user -----------------------------------------------------------
+# Numeric uid/gid (no /etc/passwd entry needed); 10001 is an unprivileged id.
+# Switching before installing means everything below is created by this user,
+# so no `chown -R` layer is needed (it would duplicate the whole venv).
+RUN chown 10001:10001 /app
+USER 10001:10001
+
 # --- dependencies (cached layer: only rebuilds when the lockfile changes) ----
-COPY pyproject.toml uv.lock .python-version ./
-RUN --mount=type=cache,target=/root/.cache/uv \
+# HOME=/app, so uv's cache is /app/.cache/uv: mount it there so it stays out of the image.
+COPY --chown=10001:10001 pyproject.toml uv.lock .python-version ./
+RUN --mount=type=cache,target=/app/.cache/uv,uid=10001,gid=10001 \
     uv sync --frozen --no-install-project --no-dev
 
 # --- project source + install the package itself -----------------------------
-COPY . .
-RUN --mount=type=cache,target=/root/.cache/uv \
+COPY --chown=10001:10001 . .
+RUN --mount=type=cache,target=/app/.cache/uv,uid=10001,gid=10001 \
     uv sync --frozen --no-dev
 
-# --- non-root user -----------------------------------------------------------
-# Pipeline writes outputs into these dirs; they are mounted as volumes at
-# runtime, but they must exist and be writable by the app user in the image too.
-# Numeric uid/gid (no /etc/passwd entry needed); 10001 is an unprivileged id.
-RUN mkdir -p data/raw data/processed models report/figures report/tables \
-    && chown -R 10001:10001 /app
-USER 10001:10001
+# Pipeline writes outputs into these dirs; they are mounted as volumes at runtime.
+RUN mkdir -p data/raw data/processed models report/figures report/tables
 
 # Persist generated artefacts across runs (named volumes via docker compose).
-#   data/      raw + processed parquet        (git-ignored, reproducible)
-#   models/    fitted .joblib estimators     (git-ignored, reproducible)
-#   report/    generated figures + tables
-VOLUME ["/app/data", "/app/models", "/app/report"]
+#   data/              raw + processed parquet    (git-ignored, reproducible)
+#   models/            fitted .joblib estimators  (git-ignored, reproducible)
+#   report/figures,    generated figures + tables (report/main.tex is NOT a volume,
+#   report/tables      so a rebuilt image always has the current report source)
+VOLUME ["/app/data", "/app/models", "/app/report/figures", "/app/report/tables"]
 
 # Fail fast if the package didn't install.
 # (kept before CMD; build-time sanity is in `docker build`, run-time is CMD)

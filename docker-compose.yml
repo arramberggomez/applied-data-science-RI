@@ -28,7 +28,8 @@ services:
     volumes:
       - aq-data:/app/data          # raw + processed
       - aq-models:/app/models      # fitted estimators (.joblib)
-      - aq-report:/app/report      # generated figures + tables (+ tracked report source)
+      - aq-figures:/app/report/figures  # generated figures
+      - aq-tables:/app/report/tables    # generated tables
     # CPU-only scientific stack; no GPU needed.
     deploy:
       resources:
@@ -39,4 +40,5 @@ services:
 volumes:
   aq-data:
   aq-models:
-  aq-report:
+  aq-figures:
+  aq-tables:
