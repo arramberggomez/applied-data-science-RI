@@ -655,18 +655,16 @@ missing values should go to, so no imputation is needed.
 % Baselines vs. advanced models, hyperparameter tuning, validation and test results.
 
 \subsection{Validation strategy and metrics}
-The data is split in time, never shuffled: models are trained on 2000--2013, the 2014
-validation year is used only to compare models and choose the final one, and 2015--2016 is
-kept aside for a single final test. Every tuning step uses data from the training years only.
-Once the model and its settings were fixed, every model was refitted on 2000--2014 before the
-test, so that it also learns from the year closest to the test period. For real use, the last
-step would be to refit once more on all the data, test period included.
+The data is split in time and never shuffled. Models are trained on 2000--2013, 2014 
+is used for validation and 2015--2016 is used as the test data. Every tuning step uses 
+data from the training years only. Once the model and its settings were fixed, every model 
+was refitted on 2000--2014 before the test, so that it also learns from the year closest 
+to the test period.
 
 All models are trained on the same 49 features. The linear models replace missing values
-with the training median and standardise every feature, inside a pipeline so that both are
-learned from the training data only. Random forest and XGBoost receive the missing values
-directly. Persistence falls back to the mean of the last three days, and then to the
-training mean, when today's value is missing.
+with the training median and standardise every feature. Random forest and XGBoost receive 
+the missing values directly. Persistence falls back to the mean of the last three days, 
+and then to the training mean, when today's value is missing.
 
 We score each model separately at each station and then summarise across stations, because
 stations differ a lot in their typical ozone levels. Stations with fewer than 100 days in the
@@ -725,7 +723,7 @@ XGBoost had the lowest error and beat tomorrow = today at every station, so we c
 our final model. Ridge regression gave exactly the same results as plain linear regression,
 which means that regularisation did not help here: with over 300{,}000 training rows, the
 coefficients are already stable. The cross-validation shows the same thing: the error was
-identical for every penalty from $10^{-2}$ to $10^{2}$ and only got worse for larger values,
+practically identical for every penalty from $10^{-2}$ to $10^{2}$ and only got worse for larger values,
 so the search chose the smallest penalty, which is practically plain linear regression.
 
 To check that these differences are not due to chance, we compared the models station by
@@ -820,7 +818,7 @@ and XGBoost does so the most.
   \item \textbf{H2 (calendar information helps): partly supported.} Adding the calendar
         features lowered the error of XGBoost and random forest, but not of linear regression.
   \item \textbf{H3 (stations in the same state add information): weakly supported.} The
-        spatial feature gave only a small improvement, and only for XGBoost. One reason is
+        spatial feature gave only a small improvement, and only noticeably for XGBoost. One reason is
         that in 2014, 21 of the 41 states had a single station, so the feature was missing
         for those stations.
   \item \textbf{H4 (tree-based models beat linear regression): supported.} XGBoost and random
@@ -835,7 +833,10 @@ and XGBoost does so the most.
 \toprule
 Member & Role, responsibilities and tasks \\
 \midrule
-TODO & TODO \\
+August Ramberg-Gomez & Modelling notebook (persistence baseline, linear/Ridge regression,
+XGBoost and per-station evaluation); seasonal climatology baseline; initial pipeline rerun;
+abstract and introduction; model implementation and performance evaluation section; README
+fixes; formatting of the theory section. \\
 TODO & TODO \\
 TODO & TODO \\
 TODO & TODO \\
