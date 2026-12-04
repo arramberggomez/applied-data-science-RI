@@ -180,6 +180,8 @@ def main(
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
     skill_wide[models_vs_base].plot.box(ax=axes[0], vert=False)
     axes[0].axvline(0, color="k", ls="--", lw=1)
+    # one climatology station is far to the left (about -3.7); cut the axis to see the boxes
+    axes[0].set_xlim(left=-0.6)
     axes[0].set(xlabel="Skill vs persistence (per station)", title="Skill across stations")
     axes[1].scatter(mae_wide["persistence"], mae_wide[best], s=12, alpha=0.7)
     lim = [0, mae_wide[["persistence", best]].max().max() * 1.05]
@@ -258,12 +260,18 @@ def main(
         bt.to_csv(config.TABLES_DIR / "backtest.csv", index=False)
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    bt.pivot_table(index="year", columns="model", values="MAE_mean").plot(ax=axes[0], marker="o")
-    axes[0].set(ylabel="Mean station MAE", title="Backtest: mean MAE across stations")
-    bt.pivot_table(index="year", columns="model", values="skill_median").drop(
+    mae_by_year = bt.pivot_table(index="year", columns="model", values="MAE_mean")
+    skill_by_year = bt.pivot_table(index="year", columns="model", values="skill_median").drop(
         columns="persistence"
-    ).plot(ax=axes[1], marker="o")
+    )
+    # same colour for each model in both panels
+    colors = {m: f"C{i}" for i, m in enumerate(mae_by_year.columns)}
+    mae_by_year.plot(ax=axes[0], marker="o", color=[colors[m] for m in mae_by_year.columns])
+    axes[0].set(ylabel="Mean station MAE", title="Backtest: mean MAE across stations")
+    skill_by_year.plot(ax=axes[1], marker="o", color=[colors[m] for m in skill_by_year.columns])
     axes[1].axhline(0, color="k", ls="--", lw=1)
+    for ax in axes:
+        ax.set_xticks(backtest_years)  # whole years, not 2010.5
     axes[1].set(ylabel="Median skill vs persistence", title="Backtest: median station skill")
     fig.tight_layout()
     eda.save_fig(fig, "backtest")

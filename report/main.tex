@@ -243,7 +243,7 @@ This can be formulated as a supervised regression problem. Let $s$ denote a moni
 station and $t$ denote a particular calendar day. The target variable can be expressed
 as:
 \begin{equation}
-    y(s, t+1)=O3AQI(s, t+1)
+    y(s, t+1)=\text{O\textsubscript{3} AQI}(s, t+1)
 \end{equation}
 The input vector contains information available at station $s$ on day $t$:
 \begin{equation}
@@ -337,9 +337,11 @@ The dataset also contains a substantial amount of missing station-day informatio
 This creates an important modelling constraint. Missing observations should not 
 automatically be interpreted as zero pollution. The algorithms must therefore be 
 trained using an appropriate missing-data strategy. Depending on the implementation, 
-this may involve restricting training to observations with complete required features
-, imputing selected predictors using information available at the prediction time, 
-or using an algorithm with native missing-value handling.
+this may involve restricting training to observations with complete required features,
+imputing selected predictors using information available at the prediction time, 
+or using an algorithm with native missing-value handling. In this project, the linear models
+fill missing values with the training median and the tree-based models use their native
+missing-value handling (Section~5).
 
 The missing-data treatment must be fitted using training data only where applicable, 
 so that information from the test period does not influence the training process.
@@ -599,7 +601,7 @@ observed values and the current predictions
 \end{equation}
 The next tree is trained to approximate these residuals, allowing the ensemble to
 improve its predictions. More generally, gradient boosting can be understood as a
-numerical optimization procedure in function space. Instead of directly optimizing as
+numerical optimization procedure in function space. Instead of directly optimizing
 a fixed set of regression coefficients, it progressively constructs a function that
 minimises a chosen loss function.
 
@@ -656,18 +658,18 @@ missing values should go to, so no imputation is needed.
 % Baselines vs. advanced models, hyperparameter tuning, validation and test results.
 
 \subsection{Validation strategy and metrics}
-The data is split in time, never shuffled: models are trained on 2000--2013, the 2014
-validation year is used only to compare models and choose the final one, and 2015--2016 is
-kept aside for a single final test. Every tuning step uses data from the training years only.
-Once the model and its settings were fixed, every model was refitted on 2000--2014 before the
-test, so that it also learns from the year closest to the test period. For real use, the last
-step would be to refit once more on all the data, test period included.
+The data is split in time and never shuffled. Models are trained on 2000--2013, 2014 
+is used for validation and 2015--2016 is used as the test data. Every tuning step uses 
+data from the training years only. Once the model and its settings were fixed, every model 
+was refitted on 2000--2014 before the test, so that it also learns from the year closest 
+to the test period. For real use, the last step would be to refit once more on all the data,
+test period included.
 
 All models are trained on the same 49 features. The linear models replace missing values
 with the training median and standardise every feature, inside a pipeline so that both are
-learned from the training data only. Random forest and XGBoost receive the missing values
-directly. Persistence falls back to the mean of the last three days, and then to the
-training mean, when today's value is missing.
+learned from the training data only. Random forest and XGBoost receive 
+the missing values directly. Persistence falls back to the mean of the last three days, 
+and then to the training mean, when today's value is missing.
 
 We score each model separately at each station and then summarise across stations, because
 stations differ a lot in their typical ozone levels. Stations with fewer than 100 days in the
@@ -726,7 +728,7 @@ XGBoost had the lowest error and beat tomorrow = today at every station, so we c
 our final model. Ridge regression gave exactly the same results as plain linear regression,
 which means that regularisation did not help here: with over 300{,}000 training rows, the
 coefficients are already stable. The cross-validation shows the same thing: the error was
-identical for every penalty from $10^{-2}$ to $10^{2}$ and only got worse for larger values,
+practically identical for every penalty from $10^{-2}$ to $10^{2}$ and only got worse for larger values,
 so the search chose the smallest penalty, which is practically plain linear regression.
 
 To check that these differences are not due to chance, we compared the models station by
@@ -734,7 +736,17 @@ station with a Wilcoxon signed-rank test on the per-station MAE. We use stations
 as the unit, because errors on consecutive days at the same station are not independent.
 Every trained model beats persistence ($p < 0.001$), and XGBoost beats random forest at 92\%
 of the stations (median difference 0.16 AQI points, $p < 0.001$). Linear and Ridge regression
-are not different ($p = 0.93$).
+are not different ($p = 0.93$). Figure~\ref{fig:skill} shows the same station by station: every
+XGBoost point lies below the line where it would equal persistence.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/model_skill_across_stations.png}
+  \caption{Validation year 2014. Left: skill of each model at each station (one climatology
+  station at $-3.7$ is outside the plot). Right: MAE of XGBoost against persistence at each
+  station; points below the dashed line are stations where XGBoost is better.}
+  \label{fig:skill}
+\end{figure}
 
 \paragraph{Which features matter?} To see what each group of features adds, we retrained the
 models adding one group at a time (Table~\ref{tab:ablation}).
@@ -777,7 +789,15 @@ correlated features partly cancel out and should not be read one by one.
 \paragraph{Is 2014 a lucky year?} To check that the results do not depend on one particular
 year, we repeated the evaluation for each year from 2010 to 2014, each time training on all
 earlier years. XGBoost's median skill stayed between 15\% and 17\% every year, and it beat
-tomorrow = today at 99--100\% of the stations each time.
+tomorrow = today at 99--100\% of the stations each time (Figure~\ref{fig:backtest}).
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/backtest.png}
+  \caption{Backtest: each year from 2010 to 2014 is scored with models trained on all earlier
+  years. Left: mean MAE across stations. Right: median skill against persistence.}
+  \label{fig:backtest}
+\end{figure}
 
 \subsection{Test results}
 After choosing XGBoost on the 2014 validation year, we evaluated every model once on the
@@ -821,7 +841,7 @@ and XGBoost does so the most.
   \item \textbf{H2 (calendar information helps): partly supported.} Adding the calendar
         features lowered the error of XGBoost and random forest, but not of linear regression.
   \item \textbf{H3 (stations in the same state add information): weakly supported.} The
-        spatial feature gave only a small improvement, and only for XGBoost. One reason is
+        spatial feature gave only a small improvement, and only noticeably for XGBoost. One reason is
         that in 2014, 21 of the 41 states had a single station, so the feature was missing
         for those stations.
   \item \textbf{H4 (tree-based models beat linear regression): supported.} XGBoost and random
@@ -831,13 +851,35 @@ and XGBoost does so the most.
 
 \section{Challenges, Enablers \& Lessons Learned}
 
+The hardest part was understanding the raw data. Each station-day appeared on several
+rows because of the different SO\textsubscript{2} and CO methods, and many stations
+only measure ozone in summer. We chose to collapse the duplicates and leave the missing
+days empty instead of filling them in. The dataset also has no weather variables, which
+limits how much any model can improve on tomorrow = today. Our best model removed only
+about 15\% of its error.
+
+We also had to be careful that nothing from the validation or test years leaked into
+training (imputation, scaling and tuning).
+
+XGBoost gave the lowest error, but it is slower and harder to interpret than linear
+regression.
+
+uv, just and Docker made it easy to run the same pipeline on four different computers,
+and splitting it into stages let us re-run one step without repeating the rest.
+
 \section{Individual Contribution Breakdown}
 \begin{tabular}{@{}lp{10cm}@{}}
 \toprule
 Member & Role, responsibilities and tasks \\
 \midrule
-TODO & TODO \\
-TODO & TODO \\
+August Ramberg-Gomez & Modelling notebook (persistence baseline, linear/Ridge regression,
+XGBoost and per-station evaluation); seasonal climatology baseline; initial pipeline rerun;
+abstract and introduction; model implementation and performance evaluation section; README
+fixes; formatting of the theory section. \\
+Celia Pereira & Data cleaning and EDA and their
+report sections; Docker fixes; final refit on 2000--2014 before the test;
+tuned XGBoost settings in the ablation and backtest and other reproducibility fixes; report
+additions (outliers, encoding and scaling, Wilcoxon tests, feature importance). \\
 TODO & TODO \\
 TODO & TODO \\
 \bottomrule
